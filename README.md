@@ -2,6 +2,11 @@ PMW3610 driver implementation for ZMK with at least Zephyr 3.5
 
 This work is based on [ufan's implementation](https://github.com/ufan/zmk/tree/support-trackpad) of the driver.
 
+> **Zephyr 4.1 以降（ZMK main）で使う場合の注意**
+> Zephyr 4.1 には標準の PMW3610 ドライバ（`pixart,pmw3610`）が含まれ、バインディング名が衝突するため、
+> このブランチでは compatible を `pixart,pmw3610-zmk` に変更しています。
+> devicetree 側も `compatible = "pixart,pmw3610-zmk";` と書いてください。
+
 ## Installation
 
 Only GitHub actions builds are covered here. Local builds are different for each user, therefore it's not possible to cover all cases.
@@ -69,7 +74,7 @@ Now, update your `board.overlay` adding the necessary bits (update the pins for 
 
     trackball: trackball@0 {
         status = "okay";
-        compatible = "pixart,pmw3610";
+        compatible = "pixart,pmw3610-zmk";
         reg = <0>;
         spi-max-frequency = <2000000>;
         irq-gpios = <&gpio0 6 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
