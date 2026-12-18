@@ -23,6 +23,7 @@ struct pixart_data {
 
     enum pixart_input_mode curr_mode;
     uint32_t curr_cpi;
+    uint32_t base_cpi; /* CPI used outside snipe mode; changeable at runtime via sensor_attr_set */
     int32_t scroll_delta_x;
     int32_t scroll_delta_y;
     int32_t ball_action_delta_x;

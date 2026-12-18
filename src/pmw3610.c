@@ -14,6 +14,7 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/input/input.h>
 #include <zephyr/device.h>
+#include <zephyr/drivers/sensor.h>
 #include <zephyr/sys/dlist.h>
 #include <drivers/behavior.h>
 #include <zmk/keymap.h>
@@ -481,7 +482,7 @@ static int pmw3610_async_init_configure(const struct device *dev) {
 
     // cpi
     if (!err) {
-        err = set_cpi(dev, CONFIG_PMW3610_CPI);
+        err = set_cpi(dev, ((struct pixart_data *)dev->data)->base_cpi);
     }
 
     // set performace register: run mode, vel_rate, poshi_rate, poslo_rate
@@ -611,11 +612,11 @@ static int pmw3610_report_data(const struct device *dev) {
     bool input_mode_changed = data->curr_mode != input_mode;
     switch (input_mode) {
     case MOVE:
-        set_cpi_if_needed(dev, CONFIG_PMW3610_CPI);
+        set_cpi_if_needed(dev, data->base_cpi);
         dividor = CONFIG_PMW3610_CPI_DIVIDOR;
         break;
     case SCROLL:
-        set_cpi_if_needed(dev, CONFIG_PMW3610_CPI);
+        set_cpi_if_needed(dev, data->base_cpi);
         if (input_mode_changed) {
             data->scroll_delta_x = 0;
             data->scroll_delta_y = 0;
@@ -627,7 +628,7 @@ static int pmw3610_report_data(const struct device *dev) {
         dividor = CONFIG_PMW3610_SNIPE_CPI_DIVIDOR;
         break;
     case BALL_ACTION:
-        set_cpi_if_needed(dev, CONFIG_PMW3610_CPI);
+        set_cpi_if_needed(dev, data->base_cpi);
         if (input_mode_changed) {
             data->ball_action_delta_x = 0;
             data->ball_action_delta_y = 0;
@@ -848,6 +849,7 @@ static int pmw3610_init(const struct device *dev) {
 
     // init device pointer
     data->dev = dev;
+    data->base_cpi = CONFIG_PMW3610_CPI;
 
     // init smart algorithm flag;
     data->sw_smart_flag = false;
@@ -885,6 +887,31 @@ static int pmw3610_init(const struct device *dev) {
     return err;
 }
 
+
+/* Runtime CPI change: sensor_attr_set(dev, SENSOR_CHAN_ALL, SENSOR_ATTR_PRIV_START, &val)
+ * with val.val1 = CPI (multiple of 200). Only the base CPI is updated here; the register is
+ * rewritten by the motion handler (system workqueue) on the next motion, so SPI access is never
+ * interleaved with a motion read. */
+static int pmw3610_attr_set(const struct device *dev, enum sensor_channel chan,
+                            enum sensor_attribute attr, const struct sensor_value *val) {
+    struct pixart_data *data = dev->data;
+
+    if ((int)attr != (int)SENSOR_ATTR_PRIV_START) {
+        return -ENOTSUP;
+    }
+
+    uint32_t cpi = PMW3610_SVALUE_TO_CPI(*val);
+    if (cpi < PMW3610_MIN_CPI || cpi > PMW3610_MAX_CPI || (cpi % 200) != 0) {
+        return -EINVAL;
+    }
+
+    data->base_cpi = cpi;
+    return 0;
+}
+
+static const struct sensor_driver_api pmw3610_driver_api = {
+    .attr_set = pmw3610_attr_set,
+};
 
 #define TRANSFORMED_BINDINGS(n)                                                                    \
     { LISTIFY(DT_PROP_LEN(n, bindings), ZMK_KEYMAP_EXTRACT_BINDING, (, ), n) }
@@ -939,6 +966,6 @@ DT_INST_FOREACH_CHILD(0, BALL_ACTIONS_INST)
     };                                                                                             \
                                                                                                    \
     DEVICE_DT_INST_DEFINE(n, pmw3610_init, NULL, &data##n, &config##n, POST_KERNEL,                \
-                          CONFIG_SENSOR_INIT_PRIORITY, NULL);
+                          CONFIG_SENSOR_INIT_PRIORITY, &pmw3610_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(PMW3610_DEFINE)
